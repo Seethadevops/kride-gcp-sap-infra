@@ -1,0 +1,166 @@
+###############################################################################
+# KRIDE SAP HANA on GCP - Production-Ready Variables Template
+# Revised Scope: GCP Infrastructure Setup Only (No Migration / No Hypercare)
+#
+# Instructions:
+#   1. Copy this file to `terraform.tfvars`
+#   2. Replace every `PENDING_*` value after customer onboarding & discovery
+#   3. Also update `versions.tf` backend bucket before running `terraform init`
+###############################################################################
+
+# --- Governance & Projects (PENDING Customer Onboarding) ---
+organization_id    = "PENDING_NUMERIC_ORG_ID"        # e.g., "123456789012"
+folder_id          = null                            # Optional: "folders/1234567890"
+billing_account_id = "PENDING_BILLING_ACCOUNT_ID"    # e.g., "01A2B3-C4D5E6-F7G8H9"
+create_projects    = false                           # Set true to create projects via Terraform
+prod_project_id    = "PENDING_PROD_PROJECT_ID"       # e.g., "kride-sap-prod-dr-01"
+nonprod_project_id = "PENDING_NONPROD_PROJECT_ID"    # e.g., "kride-sap-nonprod-01"
+
+enable_org_policies = true
+
+billing_budget_amounts = {
+  # Aligned to SOW Section 5 BOM (adjust based on PAYG vs 1Yr CUD vs 3Yr CUD)
+  prod_monthly_usd    = 11000
+  nonprod_monthly_usd = 3500
+}
+
+iam_groups = {
+  sap_basis_group   = "PENDING_SAP_BASIS_GROUP@kride.in"
+  infra_admin_group = "PENDING_INFRA_ADMIN_GROUP@kride.in"
+  readonly_group    = "PENDING_READONLY_GROUP@kride.in"
+}
+
+common_labels = {
+  customer    = "kride"
+  workload    = "sap-hana"
+  managed_by  = "terraform"
+  cost_center = "PENDING_COST_CENTER"
+  owner       = "PENDING_OWNER_TAG"
+}
+
+# --- Regions & Zones (India Data Residency) ---
+dc_region = "asia-south1"
+dc_zones  = ["asia-south1-a", "asia-south1-b"]
+dr_region = "asia-south2"
+dr_zones  = ["asia-south2-a", "asia-south2-b"]
+
+# --- Segmented VPC CIDRs (Replace PENDING / Verify Non-Overlapping with MPLS) ---
+network_cidrs = {
+  dc_untrust_cidr       = "10.100.0.0/26"
+  dc_mgmt_cidr          = "10.100.0.64/26"
+  dc_hasync_cidr        = "10.100.0.128/26"
+  dc_sap_prod_app_cidr  = "10.100.1.0/24"
+  dc_sap_prod_hana_cidr = "10.100.2.0/24"
+  dc_sap_nonprod_cidr   = "10.100.3.0/24"
+
+  dr_untrust_cidr       = "10.101.0.0/26"
+  dr_mgmt_cidr          = "10.101.0.64/26"
+  dr_sap_prod_app_cidr  = "10.101.1.0/24"
+  dr_sap_prod_hana_cidr = "10.101.2.0/24"
+}
+
+# --- Partner Interconnect (50 Mbps MPLS VLAN Attachments) ---
+partner_interconnect_config = {
+  enable_attachments          = true
+  admin_enabled               = false # Set true once MPLS provider provisions circuit
+  dc_vlan_bandwidth           = "BPS_50M"
+  dr_vlan_bandwidth           = "BPS_50M"
+  dc_edge_availability_domain = "AVAILABILITY_DOMAIN_1"
+  dr_edge_availability_domain = "AVAILABILITY_DOMAIN_1"
+  dc_router_asn               = 16550
+  dr_router_asn               = 16550
+  customer_onprem_cidrs       = ["192.168.0.0/16"] # PENDING: Replace with KRIDE MPLS LAN CIDRs
+}
+
+enable_cloud_nat = false # Set true if OS patching egress bypasses FortiGate
+
+# --- Security Edge: FortiGate-VM (PENDING Marketplace SKU & License Model) ---
+fortigate_config = {
+  machine_type         = "n2-standard-4"
+  license_model        = "PENDING_PAYG_OR_BYOL"     # "PAYG" or "BYOL"
+  image_project        = "fortigcp-project-001"
+  # Example PAYG: "fortinet-fgtondemand-74" | BYOL: "fortinet-fgt-74" (Verify latest Marketplace family)
+  image_family_or_name = "PENDING_FORTIGATE_IMAGE_FAMILY"
+  boot_disk_size_gb    = 10
+  log_disk_size_gb     = 30
+  admin_allowed_cidrs  = ["35.235.240.0/20"] # PENDING: Add KRIDE admin public IPs
+  enable_dr_fortigate  = true
+}
+
+# --- Cloud Armor Enterprise (PENDING Enrollment & Regional LB Confirmation) ---
+cloud_armor_config = {
+  enable_policy           = true
+  enable_adaptive_ddos    = true
+  network_ddos_protection = true
+  rate_limit_rpm          = 1000
+}
+
+# --- OS Images (Verify exact SLES for SAP SP & Windows Server 2016 vs 2022) ---
+os_images = {
+  sles_for_sap_image = "suse-sap-cloud/sles-15-sp5-sap" # PENDING: Confirm SLES 15 SP version & BYOS vs PAYG
+  windows_image      = "windows-cloud/windows-2022"     # PENDING: ESDS had Win 2016 Std; BOM prices Win 2022 DC
+}
+
+# --- Optional Architecture Toggles ---
+enable_dc_hana_ha_node = false # Optional 2nd HANA node at DC (not in baseline BOM)
+dr_app_pilot_light     = false # Set true to keep DR App/ASCS stopped until failover
+
+# --- SAP Compute & Disk Sizing (Baseline = BOM / ESDS; Verify via Discovery & HCMT) ---
+sap_sizing = {
+  # DC-01 Add-on Windows Server (ESDS: 4 vCPU, 32 GB, 1,100 GB)
+  addon_win_machine_type = "n2-highmem-4"
+  addon_win_boot_gb      = 50
+  addon_win_data_gb      = 1050
+
+  # DC-02 Dev SAP HANA (ESDS: 32 vCPU, 256 GB, 2,372 GB)
+  dev_hana_machine_type  = "n2-highmem-32"
+  dev_hana_boot_gb       = 50   # Raised from BOM's 10 GB to meet SLES OS minimum
+  dev_hana_data_gb       = 512  # PENDING: Confirm HANA DB size in discovery
+  dev_hana_log_gb        = 320  # PENDING: Confirm HANA log size (0.5x-1x RAM)
+  dev_hana_shared_gb     = 512
+  dev_hana_usrsap_gb     = 200
+  dev_hana_backup_gb     = 778
+
+  # DC-03 QA App Server (ESDS: 8 vCPU, 24 GB -> GCP: 32 GB, 632 GB)
+  qa_app_machine_type    = "n2-standard-8"
+  qa_app_boot_gb         = 50
+  qa_app_data_gb         = 582
+
+  # DC-04 & DC-05 Prod App #1 (508 GB) & Prod App #2 (412 GB)
+  prod_app_machine_type  = "n2-standard-8"
+  prod_app_boot_gb       = 50
+  prod_app1_data_gb      = 458
+  prod_app2_data_gb      = 362
+
+  # DC-06 Prod App #3 / ASCS (ESDS: 4 vCPU, 24 GB -> GCP: 32 GB, 328 GB)
+  prod_ascs_machine_type = "n2-highmem-4"
+  prod_ascs_boot_gb      = 50
+  prod_ascs_data_gb      = 278
+
+  # DC-07 Prod HANA & DR-04 DR HANA (ESDS: 32 vCPU, 256 GB, 1,978 GB)
+  # IMPORTANT: Validate pd-ssd vs hyperdisk-balanced against SAP HCMT KPIs!
+  prod_hana_machine_type = "n2-highmem-32"
+  prod_hana_boot_gb      = 50
+  prod_hana_data_gb      = 512  # PENDING HCMT: 512 GB pd-ssd = ~245 MB/s; may need >=850 GB or Hyperdisk
+  prod_hana_log_gb       = 320  # PENDING HCMT: 320 GB pd-ssd = ~153 MB/s; SAP KPI requires 250 MB/s write
+  prod_hana_shared_gb    = 512
+  prod_hana_usrsap_gb    = 584
+  prod_hana_disk_type    = "pd-ssd" # Options: "pd-ssd" (BOM) or "hyperdisk-balanced"
+}
+
+# --- Backint Buckets & Snapshots ---
+backup_config = {
+  dc_bucket_name          = "PENDING_DC_BACKINT_BUCKET_NAME" # Globally unique, e.g. "bkt-kride-hana-bkp-dc"
+  dr_bucket_name          = "PENDING_DR_BACKINT_BUCKET_NAME" # Globally unique, e.g. "bkt-kride-hana-bkp-dr"
+  storage_class           = "STANDARD"
+  retention_days          = 30
+  snapshot_retention_days = 14
+  snapshot_start_time_utc = "19:30" # 01:00 IST
+}
+
+# --- Observability & Optional SIEM Sink ---
+observability_config = {
+  alert_notification_emails = [] # PENDING: e.g. ["sap-ops@kride.in"]
+  enable_siem_pubsub_sink   = false
+  siem_log_filter           = "logName:\"cloudaudit.googleapis.com\" OR resource.type=\"gce_subnetwork\""
+}
