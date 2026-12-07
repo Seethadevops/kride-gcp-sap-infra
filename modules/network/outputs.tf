@@ -1,65 +1,65 @@
 output "untrust_vpc_id" {
-  value = google_compute_network.untrust.id
+  value = module.vpc_untrust.network_id
 }
 
 output "workload_vpc_id" {
-  value = google_compute_network.workload.id
+  value = module.vpc_workload.network_id
 }
 
 output "hasync_vpc_id" {
-  value = google_compute_network.hasync.id
+  value = module.vpc_hasync.network_id
 }
 
 output "mgmt_vpc_id" {
-  value = google_compute_network.mgmt.id
+  value = module.vpc_mgmt.network_id
 }
 
 output "dc_untrust_subnet_id" {
-  value = google_compute_subnetwork.dc_untrust.id
+  value = module.vpc_untrust.subnets["${var.dc_region}/snet-dc-untrust"].id
 }
 
 output "dc_trust_subnet_id" {
-  value = google_compute_subnetwork.dc_sap_prod_app.id
+  value = module.vpc_workload.subnets["${var.dc_region}/snet-dc-sap-prod-app"].id
 }
 
 output "dc_hasync_subnet_id" {
-  value = google_compute_subnetwork.dc_hasync.id
+  value = module.vpc_hasync.subnets["${var.dc_region}/snet-dc-hasync"].id
 }
 
 output "dc_mgmt_subnet_id" {
-  value = google_compute_subnetwork.dc_mgmt.id
+  value = module.vpc_mgmt.subnets["${var.dc_region}/snet-dc-mgmt"].id
 }
 
 output "dc_sap_prod_app_subnet_id" {
-  value = google_compute_subnetwork.dc_sap_prod_app.id
+  value = module.vpc_workload.subnets["${var.dc_region}/snet-dc-sap-prod-app"].id
 }
 
 output "dc_sap_prod_hana_subnet_id" {
-  value = google_compute_subnetwork.dc_sap_prod_hana.id
+  value = module.vpc_workload.subnets["${var.dc_region}/snet-dc-sap-prod-hana"].id
 }
 
 output "dc_sap_nonprod_subnet_id" {
-  value = google_compute_subnetwork.dc_sap_nonprod.id
+  value = module.vpc_workload.subnets["${var.dc_region}/snet-dc-sap-nonprod"].id
 }
 
 output "dr_untrust_subnet_id" {
-  value = google_compute_subnetwork.dr_untrust.id
+  value = module.vpc_untrust.subnets["${var.dr_region}/snet-dr-untrust"].id
 }
 
 output "dr_trust_subnet_id" {
-  value = google_compute_subnetwork.dr_sap_prod_app.id
+  value = module.vpc_workload.subnets["${var.dr_region}/snet-dr-sap-prod-app"].id
 }
 
 output "dr_mgmt_subnet_id" {
-  value = google_compute_subnetwork.dr_mgmt.id
+  value = module.vpc_mgmt.subnets["${var.dr_region}/snet-dr-mgmt"].id
 }
 
 output "dr_sap_prod_app_subnet_id" {
-  value = google_compute_subnetwork.dr_sap_prod_app.id
+  value = module.vpc_workload.subnets["${var.dr_region}/snet-dr-sap-prod-app"].id
 }
 
 output "dr_sap_prod_hana_subnet_id" {
-  value = google_compute_subnetwork.dr_sap_prod_hana.id
+  value = module.vpc_workload.subnets["${var.dr_region}/snet-dr-sap-prod-hana"].id
 }
 
 output "dc_external_ips" {

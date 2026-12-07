@@ -7,13 +7,13 @@ output "nonprod_project_id" {
 }
 
 output "prod_sap_sa_email" {
-  value = google_service_account.prod_sap.email
+  value = module.prod_service_accounts.emails["sa-kride-sap-prod"]
 }
 
 output "nonprod_sap_sa_email" {
-  value = google_service_account.nonprod_sap.email
+  value = module.nonprod_service_accounts.emails["sa-kride-sap-nonprod"]
 }
 
 output "network_edge_sa_email" {
-  value = google_service_account.network_edge.email
+  value = module.prod_service_accounts.emails["sa-kride-net-edge"]
 }

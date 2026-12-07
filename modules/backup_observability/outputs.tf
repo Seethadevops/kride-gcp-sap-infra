@@ -1,7 +1,7 @@
 output "backup_buckets" {
   value = {
-    dc_mumbai = google_storage_bucket.dc_backint.url
-    dr_delhi  = google_storage_bucket.dr_backint.url
+    dc_mumbai = module.dc_backint_bucket.bucket.url
+    dr_delhi  = module.dr_backint_bucket.bucket.url
   }
 }
 

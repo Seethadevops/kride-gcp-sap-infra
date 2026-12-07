@@ -1,6 +1,6 @@
 locals {
-  resolved_prod_project_id    = var.create_projects ? google_project.prod[0].project_id : var.prod_project_id
-  resolved_nonprod_project_id = var.create_projects ? google_project.nonprod[0].project_id : var.nonprod_project_id
+  resolved_prod_project_id    = var.create_projects ? module.prod_project[0].project_id : var.prod_project_id
+  resolved_nonprod_project_id = var.create_projects ? module.nonprod_project[0].project_id : var.nonprod_project_id
 
   required_apis = [
     "compute.googleapis.com",
@@ -16,237 +16,77 @@ locals {
     "orgpolicy.googleapis.com"
   ]
 
-  project_api_pairs = flatten([
-    for p in [local.resolved_prod_project_id, local.resolved_nonprod_project_id] : [
-      for api in local.required_apis : {
-        key     = "${p}-${api}"
-        project = p
-        api     = api
-      }
-    ]
-  ])
-
   org_policy_projects = var.enable_org_policies ? toset([
     local.resolved_prod_project_id,
     local.resolved_nonprod_project_id
   ]) : toset([])
 }
 
-resource "google_project" "prod" {
-  count           = var.create_projects ? 1 : 0
-  name            = "KRIDE SAP Prod & DR"
-  project_id      = var.prod_project_id
-  org_id          = var.folder_id == null ? var.organization_id : null
-  folder_id       = var.folder_id
-  billing_account = var.billing_account_id
-  labels          = merge(var.labels, { environment = "prod-dr" })
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-resource "google_project" "nonprod" {
-  count           = var.create_projects ? 1 : 0
-  name            = "KRIDE SAP Non-Prod"
-  project_id      = var.nonprod_project_id
-  org_id          = var.folder_id == null ? var.organization_id : null
-  folder_id       = var.folder_id
-  billing_account = var.billing_account_id
-  labels          = merge(var.labels, { environment = "nonprod" })
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-resource "google_project_service" "apis" {
-  for_each = { for item in local.project_api_pairs : item.key => item }
-
-  project            = each.value.project
-  service            = each.value.api
-  disable_on_destroy = false
-}
-
-# Restrict all resource locations to India regions (asia-south1 Mumbai, asia-south2 Delhi)
-resource "google_org_policy_policy" "india_only_locations" {
-  for_each = local.org_policy_projects
-
-  name   = "projects/${each.value}/policies/gcp.resourceLocations"
-  parent = "projects/${each.value}"
-
-  spec {
-    rules {
-      values {
-        allowed_values = [
-          "in:asia-south1-locations",
-          "in:asia-south2-locations"
-        ]
-      }
-    }
-  }
-
-  depends_on = [google_project_service.apis]
-}
-
-resource "google_org_policy_policy" "require_shielded_vm" {
-  for_each = local.org_policy_projects
-
-  name   = "projects/${each.value}/policies/compute.requireShieldedVm"
-  parent = "projects/${each.value}"
-
-  spec {
-    rules {
-      enforce = "TRUE"
-    }
-  }
-
-  depends_on = [google_project_service.apis]
-}
-
 ###############################################################################
-# Least-Privilege Service Accounts
+# Google Verified Module: Project Factory (Optional Project Creation & Budgets)
 ###############################################################################
 
-resource "google_service_account" "prod_sap" {
-  project      = local.resolved_prod_project_id
-  account_id   = "sa-kride-sap-prod"
-  display_name = "KRIDE SAP Production & DR VM Service Account"
-  depends_on   = [google_project_service.apis]
+module "prod_project" {
+  count   = var.create_projects ? 1 : 0
+  source  = "terraform-google-modules/project-factory/google"
+  version = "~> 18.0"
+
+  name                           = "KRIDE SAP Prod & DR"
+  project_id                     = var.prod_project_id
+  random_project_id              = false
+  org_id                         = var.folder_id == null ? var.organization_id : null
+  folder_id                      = var.folder_id
+  billing_account                = var.billing_account_id
+  auto_create_network            = false
+  enable_shared_vpc_host_project = true
+  activate_apis                  = local.required_apis
+  budget_amount                  = var.billing_budget_amounts.prod_monthly_usd
+  budget_alert_spent_percents    = [0.5, 0.8, 1.0]
+  labels                         = merge(var.labels, { environment = "prod-dr" })
 }
 
-resource "google_service_account" "nonprod_sap" {
-  project      = local.resolved_nonprod_project_id
-  account_id   = "sa-kride-sap-nonprod"
-  display_name = "KRIDE SAP Non-Prod VM Service Account"
-  depends_on   = [google_project_service.apis]
+module "nonprod_project" {
+  count   = var.create_projects ? 1 : 0
+  source  = "terraform-google-modules/project-factory/google"
+  version = "~> 18.0"
+
+  name                        = "KRIDE SAP Non-Prod"
+  project_id                  = var.nonprod_project_id
+  random_project_id           = false
+  org_id                      = var.folder_id == null ? var.organization_id : null
+  folder_id                   = var.folder_id
+  billing_account             = var.billing_account_id
+  auto_create_network         = false
+  activate_apis               = local.required_apis
+  budget_amount               = var.billing_budget_amounts.nonprod_monthly_usd
+  budget_alert_spent_percents = [0.5, 0.8, 1.0]
+  labels                      = merge(var.labels, { environment = "nonprod" })
 }
 
-resource "google_service_account" "network_edge" {
-  project      = local.resolved_prod_project_id
-  account_id   = "sa-kride-net-edge"
-  display_name = "KRIDE FortiGate-VM Network Edge Service Account"
-  depends_on   = [google_project_service.apis]
+# When projects already exist (create_projects = false), enable APIs via project_services submodule
+module "prod_project_services" {
+  count   = var.create_projects ? 0 : 1
+  source  = "terraform-google-modules/project-factory/google//modules/project_services"
+  version = "~> 18.0"
+
+  project_id                  = var.prod_project_id
+  activate_apis               = local.required_apis
+  disable_services_on_destroy = false
 }
 
-# Monitoring, Logging, and SAP Agent / Pacemaker read permissions
-resource "google_project_iam_member" "prod_sap_sa_roles" {
-  for_each = toset([
-    "roles/monitoring.metricWriter",
-    "roles/logging.logWriter",
-    "roles/compute.viewer"
-  ])
+module "nonprod_project_services" {
+  count   = var.create_projects ? 0 : 1
+  source  = "terraform-google-modules/project-factory/google//modules/project_services"
+  version = "~> 18.0"
 
-  project = local.resolved_prod_project_id
-  role    = each.value
-  member  = "serviceAccount:${google_service_account.prod_sap.email}"
+  project_id                  = var.nonprod_project_id
+  activate_apis               = local.required_apis
+  disable_services_on_destroy = false
 }
 
-resource "google_project_iam_member" "nonprod_sap_sa_roles" {
-  for_each = toset([
-    "roles/monitoring.metricWriter",
-    "roles/logging.logWriter",
-    "roles/compute.viewer"
-  ])
-
-  project = local.resolved_nonprod_project_id
-  role    = each.value
-  member  = "serviceAccount:${google_service_account.nonprod_sap.email}"
-}
-
-resource "google_project_iam_member" "network_edge_sa_roles" {
-  for_each = toset([
-    "roles/monitoring.metricWriter",
-    "roles/logging.logWriter",
-    "roles/compute.networkViewer"
-  ])
-
-  project = local.resolved_prod_project_id
-  role    = each.value
-  member  = "serviceAccount:${google_service_account.network_edge.email}"
-}
-
-###############################################################################
-# Human / Team IAM Bindings (IAP + OS Login + Operational Roles)
-###############################################################################
-
-resource "google_project_iam_member" "infra_admin_prod" {
-  for_each = toset([
-    "roles/compute.admin",
-    "roles/compute.networkAdmin",
-    "roles/compute.securityAdmin",
-    "roles/iap.tunnelResourceAccessor",
-    "roles/compute.osAdminLogin",
-    "roles/monitoring.editor",
-    "roles/logging.viewer"
-  ])
-
-  project = local.resolved_prod_project_id
-  role    = each.value
-  member  = "group:${var.iam_groups.infra_admin_group}"
-}
-
-resource "google_project_iam_member" "infra_admin_nonprod" {
-  for_each = toset([
-    "roles/compute.admin",
-    "roles/compute.networkAdmin",
-    "roles/compute.securityAdmin",
-    "roles/iap.tunnelResourceAccessor",
-    "roles/compute.osAdminLogin",
-    "roles/monitoring.editor",
-    "roles/logging.viewer"
-  ])
-
-  project = local.resolved_nonprod_project_id
-  role    = each.value
-  member  = "group:${var.iam_groups.infra_admin_group}"
-}
-
-resource "google_project_iam_member" "sap_basis_prod" {
-  for_each = toset([
-    "roles/compute.instanceAdmin.v1",
-    "roles/iap.tunnelResourceAccessor",
-    "roles/compute.osLogin",
-    "roles/monitoring.viewer",
-    "roles/logging.viewer"
-  ])
-
-  project = local.resolved_prod_project_id
-  role    = each.value
-  member  = "group:${var.iam_groups.sap_basis_group}"
-}
-
-resource "google_project_iam_member" "sap_basis_nonprod" {
-  for_each = toset([
-    "roles/compute.instanceAdmin.v1",
-    "roles/iap.tunnelResourceAccessor",
-    "roles/compute.osLogin",
-    "roles/monitoring.viewer",
-    "roles/logging.viewer"
-  ])
-
-  project = local.resolved_nonprod_project_id
-  role    = each.value
-  member  = "group:${var.iam_groups.sap_basis_group}"
-}
-
-resource "google_project_iam_member" "readonly_prod" {
-  project = local.resolved_prod_project_id
-  role    = "roles/viewer"
-  member  = "group:${var.iam_groups.readonly_group}"
-}
-
-resource "google_project_iam_member" "readonly_nonprod" {
-  project = local.resolved_nonprod_project_id
-  role    = "roles/viewer"
-  member  = "group:${var.iam_groups.readonly_group}"
-}
-
-###############################################################################
-# Billing Budgets & Threshold Alerts
-###############################################################################
-
+# Billing budgets for pre-existing projects (project-factory creates them automatically when create_projects = true)
 resource "google_billing_budget" "prod_budget" {
+  count           = var.create_projects ? 0 : 1
   billing_account = var.billing_account_id
   display_name    = "KRIDE SAP Prod-DR Monthly Budget"
 
@@ -271,10 +111,11 @@ resource "google_billing_budget" "prod_budget" {
     threshold_percent = 1.0
   }
 
-  depends_on = [google_project_service.apis]
+  depends_on = [module.prod_project_services]
 }
 
 resource "google_billing_budget" "nonprod_budget" {
+  count           = var.create_projects ? 0 : 1
   billing_account = var.billing_account_id
   display_name    = "KRIDE SAP Non-Prod Monthly Budget"
 
@@ -299,5 +140,102 @@ resource "google_billing_budget" "nonprod_budget" {
     threshold_percent = 1.0
   }
 
-  depends_on = [google_project_service.apis]
+  depends_on = [module.nonprod_project_services]
+}
+
+###############################################################################
+# Google Verified Module: Org Policy (India-Only Data Residency & Shielded VMs)
+###############################################################################
+
+module "org_policy_india_locations" {
+  for_each = local.org_policy_projects
+  source   = "terraform-google-modules/org-policy/google"
+  version  = "~> 7.0"
+
+  policy_for        = "project"
+  project_id        = each.value
+  constraint        = "constraints/gcp.resourceLocations"
+  policy_type       = "list"
+  allow             = ["in:asia-south1-locations", "in:asia-south2-locations"]
+  allow_list_length = 2
+
+  depends_on = [module.prod_project_services, module.nonprod_project_services]
+}
+
+module "org_policy_shielded_vm" {
+  for_each = local.org_policy_projects
+  source   = "terraform-google-modules/org-policy/google"
+  version  = "~> 7.0"
+
+  policy_for  = "project"
+  project_id  = each.value
+  constraint  = "constraints/compute.requireShieldedVm"
+  policy_type = "boolean"
+  enforce     = true
+
+  depends_on = [module.prod_project_services, module.nonprod_project_services]
+}
+
+###############################################################################
+# Google Verified Module: Service Accounts (Least-Privilege)
+###############################################################################
+
+module "prod_service_accounts" {
+  source  = "terraform-google-modules/service-accounts/google"
+  version = "~> 4.5"
+
+  project_id   = local.resolved_prod_project_id
+  names        = ["sa-kride-sap-prod", "sa-kride-net-edge"]
+  display_name = "KRIDE SAP Prod & Network Edge Service Accounts"
+  project_roles = [
+    "${local.resolved_prod_project_id}=>roles/monitoring.metricWriter",
+    "${local.resolved_prod_project_id}=>roles/logging.logWriter",
+    "${local.resolved_prod_project_id}=>roles/compute.viewer"
+  ]
+
+  depends_on = [module.prod_project_services]
+}
+
+module "nonprod_service_accounts" {
+  source  = "terraform-google-modules/service-accounts/google"
+  version = "~> 4.5"
+
+  project_id   = local.resolved_nonprod_project_id
+  names        = ["sa-kride-sap-nonprod"]
+  display_name = "KRIDE SAP Non-Prod VM Service Account"
+  project_roles = [
+    "${local.resolved_nonprod_project_id}=>roles/monitoring.metricWriter",
+    "${local.resolved_nonprod_project_id}=>roles/logging.logWriter",
+    "${local.resolved_nonprod_project_id}=>roles/compute.viewer"
+  ]
+
+  depends_on = [module.nonprod_project_services]
+}
+
+###############################################################################
+# Google Verified Module: Projects IAM (Human / Operational Groups)
+###############################################################################
+
+module "projects_iam" {
+  source  = "terraform-google-modules/iam/google//modules/projects_iam"
+  version = "~> 8.0"
+
+  projects = [local.resolved_prod_project_id, local.resolved_nonprod_project_id]
+  mode     = "additive"
+
+  bindings = {
+    "roles/compute.admin"              = ["group:${var.iam_groups.infra_admin_group}"]
+    "roles/compute.networkAdmin"       = ["group:${var.iam_groups.infra_admin_group}"]
+    "roles/compute.securityAdmin"      = ["group:${var.iam_groups.infra_admin_group}"]
+    "roles/compute.osAdminLogin"       = ["group:${var.iam_groups.infra_admin_group}"]
+    "roles/monitoring.editor"          = ["group:${var.iam_groups.infra_admin_group}"]
+    "roles/compute.instanceAdmin.v1"   = ["group:${var.iam_groups.sap_basis_group}"]
+    "roles/compute.osLogin"            = ["group:${var.iam_groups.sap_basis_group}"]
+    "roles/monitoring.viewer"          = ["group:${var.iam_groups.sap_basis_group}"]
+    "roles/logging.viewer"             = ["group:${var.iam_groups.infra_admin_group}", "group:${var.iam_groups.sap_basis_group}"]
+    "roles/iap.tunnelResourceAccessor" = ["group:${var.iam_groups.infra_admin_group}", "group:${var.iam_groups.sap_basis_group}"]
+    "roles/viewer"                     = ["group:${var.iam_groups.readonly_group}"]
+  }
+
+  depends_on = [module.prod_project_services, module.nonprod_project_services]
 }

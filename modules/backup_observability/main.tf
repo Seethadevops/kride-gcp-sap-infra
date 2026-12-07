@@ -1,69 +1,67 @@
 ###############################################################################
-# SAP HANA Backint Cloud Storage Buckets (DC Mumbai & DR Delhi)
+# Google Verified Module: Cloud Storage (simple_bucket) for SAP HANA Backint
 ###############################################################################
 
-resource "google_storage_bucket" "dc_backint" {
-  project                     = var.prod_project_id
-  name                        = var.backup_config.dc_bucket_name
-  location                    = var.dc_region
-  storage_class               = var.backup_config.storage_class
-  uniform_bucket_level_access = true
-  public_access_prevention    = "enforced"
-  labels                      = merge(var.prod_labels, { purpose = "sap-hana-backint" })
+module "dc_backint_bucket" {
+  source  = "terraform-google-modules/cloud-storage/google//modules/simple_bucket"
+  version = "~> 12.0"
 
-  versioning {
-    enabled = true
-  }
+  project_id               = var.prod_project_id
+  name                     = var.backup_config.dc_bucket_name
+  location                 = var.dc_region
+  storage_class            = var.backup_config.storage_class
+  versioning               = true
+  public_access_prevention = "enforced"
+  labels                   = merge(var.prod_labels, { purpose = "sap-hana-backint" })
 
-  lifecycle_rule {
-    condition {
-      age = var.backup_config.retention_days
-    }
-    action {
+  lifecycle_rules = [{
+    action = {
       type = "Delete"
     }
-  }
-}
-
-resource "google_storage_bucket" "dr_backint" {
-  project                     = var.prod_project_id
-  name                        = var.backup_config.dr_bucket_name
-  location                    = var.dr_region
-  storage_class               = var.backup_config.storage_class
-  uniform_bucket_level_access = true
-  public_access_prevention    = "enforced"
-  labels                      = merge(var.dr_labels, { purpose = "sap-hana-backint-dr" })
-
-  versioning {
-    enabled = true
-  }
-
-  lifecycle_rule {
-    condition {
+    condition = {
       age = var.backup_config.retention_days
     }
-    action {
+  }]
+
+  iam_members = [
+    {
+      role   = "roles/storage.objectAdmin"
+      member = "serviceAccount:${var.prod_sap_sa_email}"
+    },
+    {
+      role   = "roles/storage.objectAdmin"
+      member = "serviceAccount:${var.nonprod_sap_sa_email}"
+    }
+  ]
+}
+
+module "dr_backint_bucket" {
+  source  = "terraform-google-modules/cloud-storage/google//modules/simple_bucket"
+  version = "~> 12.0"
+
+  project_id               = var.prod_project_id
+  name                     = var.backup_config.dr_bucket_name
+  location                 = var.dr_region
+  storage_class            = var.backup_config.storage_class
+  versioning               = true
+  public_access_prevention = "enforced"
+  labels                   = merge(var.dr_labels, { purpose = "sap-hana-backint-dr" })
+
+  lifecycle_rules = [{
+    action = {
       type = "Delete"
     }
-  }
-}
+    condition = {
+      age = var.backup_config.retention_days
+    }
+  }]
 
-resource "google_storage_bucket_iam_member" "prod_dc_backint_access" {
-  bucket = google_storage_bucket.dc_backint.name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${var.prod_sap_sa_email}"
-}
-
-resource "google_storage_bucket_iam_member" "nonprod_dc_backint_access" {
-  bucket = google_storage_bucket.dc_backint.name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${var.nonprod_sap_sa_email}"
-}
-
-resource "google_storage_bucket_iam_member" "prod_dr_backint_access" {
-  bucket = google_storage_bucket.dr_backint.name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${var.prod_sap_sa_email}"
+  iam_members = [
+    {
+      role   = "roles/storage.objectAdmin"
+      member = "serviceAccount:${var.prod_sap_sa_email}"
+    }
+  ]
 }
 
 ###############################################################################

@@ -19,12 +19,12 @@ Production-ready Terraform repository for provisioning KRIDE's GCP landing zone,
 - **Projects (Shared VPC Model):**
   - `prod_project_id`: Hosts Shared VPCs (`vpc-kride-untrust`, `vpc-kride-sap-workload`, `vpc-kride-hasync`, `vpc-kride-mgmt`), FortiGate perimeter, Partner Interconnect, Prod DC VMs, DR VMs, and Backint GCS buckets.
   - `nonprod_project_id`: Shared VPC Service Project hosting Dev HANA, QA App, and Windows Add-on VMs.
-- **Module Structure:**
-  - `modules/governance` — Projects (optional), APIs, India-only Org Policies, least-privilege Service Accounts, IAM groups, Billing Budgets.
-  - `modules/network` — 4 segmented VPCs (required for multi-NIC FortiGate), Shared VPC attachment, subnets with Flow Logs & Private Google Access, 4 Static External IPs, Partner Interconnect 50 Mbps VLAN attachments, firewall rules.
+- **Module Structure (Built on Official Google Verified Modules — `terraform-google-modules/*`):**
+  - `modules/governance` — Uses `terraform-google-modules/project-factory/google` (`~> 18.0`), `org-policy/google` (`~> 7.0`), `service-accounts/google` (`~> 4.5`), and `iam/google//modules/projects_iam` (`~> 8.0`) for projects/APIs, India-only Org Policies, least-privilege Service Accounts, IAM groups, and Billing Budgets.
+  - `modules/network` — Uses `terraform-google-modules/network/google` (`~> 10.0`) and `cloud-router/google` (`~> 7.0`) for the 4 segmented VPCs (required for multi-NIC FortiGate), Shared VPC attachment, subnets with Flow Logs & Private Google Access, firewall rules, 4 Static External IPs, Partner Interconnect 50 Mbps VLAN attachments, and optional Cloud NAT.
   - `modules/security_edge` — FortiGate-VM HA pair (DC) with External & Internal Passthrough NLBs, DR FortiGate-VM, Cloud Armor Network Edge DDoS policies.
-  - `modules/sap_landscape` — SAP-certified N2 VMs (`n2-highmem-32`, `n2-standard-8`, `n2-highmem-4`), dedicated HANA disks (`/hana/data`, `/hana/log`, `/hana/shared`, `/usr/sap`), daily snapshot schedules, optional DC HANA HA node, optional DR pilot-light mode.
-  - `modules/backup_observability` — GCS Backint buckets in Mumbai & Delhi, Cloud Monitoring alerts, optional Pub/Sub log sink for external SIEM integration.
+  - `modules/sap_landscape` — Uses `terraform-google-modules/vm/google//modules/instance_template` & `compute_instance` (`~> 13.0`) for SAP-certified N2 VMs (`n2-highmem-32`, `n2-standard-8`, `n2-highmem-4`), dedicated HANA disks (`/hana/data`, `/hana/log`, `/hana/shared`, `/usr/sap`), daily snapshot schedules, optional DC HANA HA node, and optional DR pilot-light schedule.
+  - `modules/backup_observability` — Uses `terraform-google-modules/cloud-storage/google//modules/simple_bucket` (`~> 12.0`) for GCS Backint buckets in Mumbai & Delhi, plus Cloud Monitoring alerts and optional Pub/Sub log sink for external SIEM integration.
 
 ---
 
